@@ -21,6 +21,8 @@ def get_llm() -> ChatOpenAI:
         temperature=settings.temperature,
         api_key=settings.openai_api_key,
         base_url=settings.openai_api_base,
+        max_retries=settings.llm_max_retries,
+        timeout=settings.llm_timeout,
     )
 
 

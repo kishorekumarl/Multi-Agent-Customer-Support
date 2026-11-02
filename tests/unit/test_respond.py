@@ -20,6 +20,7 @@ class StubGraph:
 
     def __init__(self, updates=(), final=None, fail=False):
         self.updates, self.final, self.fail, self.threads = updates, final, fail, []
+        # `fail` may be True (a generic crash) or the exception to raise
 
     def get_state(self, config):
         return self.final if self.final is not None and getattr(self, "_done", False) else StubSnapshot()
@@ -27,7 +28,7 @@ class StubGraph:
     def stream(self, payload, config, stream_mode):
         self.threads.append(config["configurable"]["thread_id"])
         if self.fail:
-            raise RuntimeError("model down")
+            raise RuntimeError("model down") if self.fail is True else self.fail
         for update in self.updates:
             yield update
         self._done = True
@@ -85,6 +86,42 @@ def test_a_failure_shows_a_friendly_error_not_the_exception():
     assert history[-1]["content"] == chat.ERROR_REPLY
     assert "model down" not in str(steps)
     assert send["interactive"] is True  # the customer can try again
+
+
+def _status_error(cls, code):
+    import httpx
+    import openai
+
+    response = httpx.Response(code, request=httpx.Request("POST", "http://x"))
+    return cls("boom", response=response, body=None)
+
+
+def service_errors():
+    import httpx
+    import openai
+
+    return [
+        openai.APIConnectionError(request=httpx.Request("POST", "http://x")),
+        openai.APITimeoutError(request=httpx.Request("POST", "http://x")),
+        _status_error(openai.RateLimitError, 429),
+        _status_error(openai.InternalServerError, 503),
+        _status_error(openai.AuthenticationError, 401),
+    ]
+
+
+@pytest.mark.parametrize("error", service_errors(), ids=lambda e: type(e).__name__)
+def test_a_model_outage_shows_service_unavailable(error):
+    steps = run(make_respond(StubGraph(fail=error)), "hello")
+    history, _, status, send, _ = steps[-1]
+    assert history[-1]["content"] == chat.UNAVAILABLE_REPLY
+    assert "unavailable" in status
+    assert "boom" not in str(steps) and "401" not in str(steps)  # no raw provider text
+    assert send["interactive"] is True
+
+
+def test_a_bad_request_is_a_generic_error_not_an_outage():
+    steps = run(make_respond(StubGraph(fail=_status_error(__import__("openai").BadRequestError, 400))), "hi")
+    assert steps[-1][0][-1]["content"] == chat.ERROR_REPLY
 
 
 @pytest.mark.parametrize("blank", ["", "   ", None])

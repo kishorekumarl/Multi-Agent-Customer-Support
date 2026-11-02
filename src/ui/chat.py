@@ -4,6 +4,7 @@ import time
 import uuid
 from dataclasses import dataclass
 
+import openai
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
@@ -12,6 +13,22 @@ GREETING = (
     "For your invoices and purchases I'll ask you to confirm it's you with two of: your Customer ID, email or phone number."
 )
 ERROR_REPLY = "Sorry, something went wrong on my side. Please try again in a moment."
+UNAVAILABLE_REPLY = (
+    "The assistant is temporarily unavailable. Please try again in a few minutes. "
+    "Nothing you asked has been lost."
+)
+
+# Model-service failures that are still failing after the client's own retries.
+SERVICE_ERRORS = (
+    openai.APIConnectionError,  # includes timeouts
+    openai.RateLimitError,
+    openai.InternalServerError,
+    openai.AuthenticationError,  # a bad or revoked key is an operator problem, not the customer's
+)
+
+
+def is_service_error(error: BaseException) -> bool:
+    return isinstance(error, SERVICE_ERRORS)
 
 # What the status line says once each graph node has finished (i.e. what runs next).
 NEXT_STEP = {
@@ -60,6 +77,10 @@ def status_error() -> str:
     return "⚠️ **Error** - something went wrong, please try again"
 
 
+def status_unavailable() -> str:
+    return "⚠️ **Service unavailable** - please try again in a few minutes"
+
+
 # --- running a turn --------------------------------------------------------------
 
 
@@ -88,7 +109,9 @@ def stream_turn(graph, thread_id: str, text: str):
     config = graph_config(thread_id)
     started = time.perf_counter()
 
-    paused = bool(graph.get_state(config).next)
+    # Paused means waiting on an interrupt. A run that crashed (e.g. the model was down) also
+    # leaves `next` set, but there is no interrupt to resume, so the new message starts a fresh run.
+    paused = any(task.interrupts for task in graph.get_state(config).tasks)
     payload = Command(resume=text) if paused else {"messages": [HumanMessage(content=text)]}
 
     for update in graph.stream(payload, config, stream_mode="updates"):
@@ -97,7 +120,7 @@ def stream_turn(graph, thread_id: str, text: str):
                 yield ("progress", status_processing(NEXT_STEP[node]))
 
     snapshot = graph.get_state(config)
-    waiting = bool(snapshot.next)
+    waiting = any(task.interrupts for task in snapshot.tasks)
     if waiting:
         reply = str(snapshot.tasks[0].interrupts[0].value)
     else:

@@ -158,3 +158,38 @@ def test_ui_builds_without_an_api_key_when_given_a_graph(graph, monkeypatch):
     ui = build_ui(graph)
     labels = {str(b.value) for b in ui.blocks.values() if type(b).__name__ == "Button"}
     assert {"Send", "New Conversation"} <= labels
+
+
+# --- model outage -------------------------------------------------------------------
+
+
+def _outage():
+    import httpx
+    import openai
+
+    return openai.APIConnectionError(request=httpx.Request("POST", "http://x"))
+
+
+def test_chat_recovers_after_an_outage_and_uses_the_new_message(graph, extractor, monkeypatch):
+    """A crashed turn leaves the thread with pending work but no interrupt to resume; the
+    customer's next message must start a fresh run instead of being swallowed as a resume."""
+    original = extractor.invoke
+    extractor.queue = [ID_1]
+    calls = {"n": 0}
+
+    def flaky(messages):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise _outage()
+        return original(messages)
+
+    monkeypatch.setattr(extractor, "invoke", flaky)
+
+    with pytest.raises(Exception) as caught:
+        run(graph, "t", "show my invoices and my id is 1")
+    assert chat.is_service_error(caught.value)
+
+    _, retry = run(graph, "t", "show my invoices and my id is 1")  # the customer tries again
+    assert not retry.waiting
+    assert retry.reply.startswith("answer")
+    assert graph.get_state(chat.graph_config("t")).values["customer_id"] == 1

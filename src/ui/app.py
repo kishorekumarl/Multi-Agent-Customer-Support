@@ -40,10 +40,14 @@ def make_respond(graph):
                     history = history + [{"role": "assistant", "content": value.reply}]
                     status = chat.status_waiting() if value.waiting else chat.status_success(value.seconds)
                     yield history, "", status, gr.update(interactive=True), thread_id
-        except Exception:
+        except Exception as error:
             logger.exception("Turn failed")
-            history = history + [{"role": "assistant", "content": chat.ERROR_REPLY}]
-            yield history, "", chat.status_error(), gr.update(interactive=True), thread_id
+            if chat.is_service_error(error):
+                reply, status = chat.UNAVAILABLE_REPLY, chat.status_unavailable()
+            else:
+                reply, status = chat.ERROR_REPLY, chat.status_error()
+            history = history + [{"role": "assistant", "content": reply}]
+            yield history, "", status, gr.update(interactive=True), thread_id
 
     return respond
 

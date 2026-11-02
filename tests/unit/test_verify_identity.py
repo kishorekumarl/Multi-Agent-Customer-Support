@@ -170,3 +170,15 @@ def test_already_verified_session_is_never_re_verified(monkeypatch, customer):
     }
     assert node.verify_identity(state) == {}  # no switch of customer ...
     assert fake.calls == []  # ... and no LLM call either
+
+
+def test_model_client_retries_and_times_out(monkeypatch):
+    from src.config.settings import settings
+
+    node.get_llm.cache_clear()
+    try:
+        llm = node.get_llm()
+        assert llm.max_retries == settings.llm_max_retries >= 1
+        assert llm.request_timeout == settings.llm_timeout
+    finally:
+        node.get_llm.cache_clear()
