@@ -7,7 +7,7 @@ from src.config.settings import settings
 from src.graph.prompts import EXTRACTION_PROMPT
 from src.graph.state import State
 from src.schemas.UserInput import UserInput
-from src.tools.customer_lookup import find_customer_id
+from src.tools.customer_lookup import verify_customer
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -25,7 +25,7 @@ def get_llm() -> ChatOpenAI:
 
 
 def verify_identity(state: State) -> dict:
-    """Verify the customer from the latest HumanMessage.
+    """Verify the customer from the latest HumanMessage (plus any identifier given earlier).
 
     On success, inject the verified customer_id into the state together with a
     SystemMessage. That message is the only way downstream agents receive the
@@ -49,18 +49,33 @@ def verify_identity(state: State) -> dict:
     result: UserInput = extractor.invoke(
         [SystemMessage(content=EXTRACTION_PROMPT), HumanMessage(content=human_message.content)]
     )
-
-    if result.identifier is None:
-        logger.info("No identifier found in user message.")
+    found = {
+        kind: value.strip()
+        for kind, value in (
+            ("customer_id", result.customer_id),
+            ("email", result.email),
+            ("phone", result.phone),
+        )
+        if value and value.strip()
+    }
+    if not found:
+        logger.info("No identifier in the message.")
         return {}
 
-    cid = find_customer_id(result.identifier, result.identifier_type)
+    # Identifiers given so far, kept unverified until two different kinds agree on one customer.
+    claims = {**state.get("claims", {}), **found}
+    if len(claims) < 2:
+        logger.info("Waiting for a second identifier.")
+        return {"claims": claims}
+
+    cid = verify_customer(claims)
     if cid is None:
-        logger.info("No customer found for the given identifier.")
-        return {}
+        logger.info("Identity verification failed")
+        return {"claims": {}, "verify_attempts": state.get("verify_attempts", 0) + 1}
 
     logger.info("Verified customer %s.", cid)
     return {
         "customer_id": cid,
+        "claims": {},
         "messages": [SystemMessage(content=f"Verified customer ID: {cid}")],
     }

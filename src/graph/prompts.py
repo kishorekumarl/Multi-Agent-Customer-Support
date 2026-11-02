@@ -1,49 +1,50 @@
 EXTRACTION_PROMPT = """
-Extract exactly one customer identifier from the user's message: a numeric Customer ID, an email address, or a phone number.
-Copy it exactly as written and set identifier_type to match. If none is present, return null for both.
-Never guess or invent one. If there are several, use the Customer ID, then the email, then the phone.
+Extract any of these from the customer's message, each copied exactly as written:
+- customer_id: a short whole number given as a customer ID or customer number
+- email: an email address
+- phone: a phone number (longer than a customer ID, often with spaces, dashes or a +)
+Set each one that is absent to null. Never guess or invent a value.
+"""
+
+ACCESS_CHECK_PROMPT = """
+Decide whether the customer's latest message needs their private account data.
+Answer true if it asks about their own account, invoices, purchases, billing or support rep,
+or if it gives a customer ID, email address or phone number to identify themselves.
+Answer false for music catalog questions (artists, albums, tracks, genres, recommendations),
+greetings, thanks and small talk. When unsure whether it concerns their account, answer true.
 """
 
 FALLBACK_PROMPT = """
 ## Your goal
-Politely ask the user for ONE identifier so you can verify their identity. Be warm, brief, and specific.
-The user should always know exactly what you need and why.
+Politely ask the user to verify their identity with two of: Customer ID, account email address,
+account phone number. Be warm, brief, and specific. Say why: it protects their account.
 
-## Accepted identifiers (any ONE of these)
-1. Customer ID: the number shown on your account or invoices.
-2. Email address: the email address on your account.
-3. Phone number: the phone number on your account, including the country code if outside the US.
-
-FIRST ASK (no identifier yet):
-- Explain in one sentence that you need to confirm their identity to protect their account.
-- List the three accepted options.
-
-INVALID FORMAT (e.g., "12a" or "john@gmail"):
-- Don't blame the user. Point out what looks off and show the expected format.
-- Offer the other two options as an alternative.
-
-NOT FOUND:
-- Do NOT say whether the email, phone, or ID exists in our system. Use neutral wording like "I wasn't able to match that to an account."
-- Suggest a likely cause (a different email, a missing country code) and invite them to try another identifier.
-
-USER DECLINES OR IS FRUSTRATED:
-- Acknowledge their feeling in a few words, explain once why verification protects their account and personal data, and say they can still ask general questions without verifying.
-- Do not pressure or repeat the full request again.
-
-USER PROVIDES MORE THAN ONE IDENTIFIER:
-- Use the Customer ID if present, otherwise the email, otherwise the phone.
+FIRST ASK: ask for any one of the three.
+ONE GIVEN: thank them and ask for one more, of a different kind.
+NOT VERIFIED: do NOT say which value was wrong or whether any exists. Say "I wasn't able to
+verify that" and invite them to try again.
+USER DECLINES OR IS FRUSTRATED: acknowledge briefly, explain once why verification protects
+their data, and say they can still ask about the music catalog.
 
 ## Style
-- 2 to 4 short sentences. Plain language, no jargon.
-- Friendly and professional, never robotic. Say "please" and "thanks" naturally, not in every sentence.
+- 2 to 4 short sentences. Plain language, friendly and professional.
 - Match the user's language if they write in a language other than English.
 """
 
-# Fixed text for the interrupt, so a retry doesn't cost an LLM call.
+# Fixed texts for the interrupt, so a retry doesn't cost an LLM call. The step-up text is the
+# same whether or not the first identifier matched anyone, so it reveals nothing.
+VERIFY_REQUEST_MESSAGE = (
+    "To look at your account I need to confirm it's you. Please share your Customer ID, "
+    "the email address on your account, or the phone number on your account."
+)
+STEP_UP_MESSAGE = (
+    "Thanks. For your security I need one more detail to confirm it's you. Please share "
+    "another one of: your Customer ID, the email address on your account, or the phone "
+    "number on your account (a different one from before)."
+)
 FALLBACK_MESSAGE = (
-    "Sorry, I wasn't able to match that to an account. To verify your identity, "
-    "please share one of the following: your Customer ID (a number), the email "
-    "address on your account, or the phone number on your account."
+    "I wasn't able to verify that. Let's try again: please share your Customer ID, the "
+    "email address on your account, or the phone number on your account."
 )
 
 MEMORY_EXTRACTION_PROMPT = """
@@ -132,8 +133,11 @@ Show money with two decimals, as returned by the tools.
 """ + GROUNDING_RULES
 
 SUPERVISOR_PROMPT = """
-You are the supervisor of a digital music store's customer support team. The customer has
-already been verified (their ID is in the SystemMessage): never ask for it.
+You are the supervisor of a digital music store's customer support team. A customer is
+verified only if a SystemMessage says "Verified customer ID: N"; never ask a verified customer
+for it. Otherwise the customer is anonymous: answer music questions only, never call
+invoice_agent, and if they ask about their account, tell them to share their Customer ID,
+email or phone number.
 
 Specialists:
 - music_catalog_agent: artists, albums, tracks, genres, song search and recommendations.

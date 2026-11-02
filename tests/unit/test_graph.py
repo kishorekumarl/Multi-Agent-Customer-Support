@@ -12,7 +12,8 @@ from src.graph import builder
 from src.graph.memory_store import load_profile, save_profile
 from src.graph.nodes import create_memory as memory_node
 from src.graph.nodes import verify_identity as node
-from src.graph.prompts import FALLBACK_MESSAGE
+from src.graph.prompts import FALLBACK_MESSAGE, STEP_UP_MESSAGE, VERIFY_REQUEST_MESSAGE
+from src.schemas.AccessCheck import AccessCheck
 from src.schemas.UserInput import UserInput
 from src.schemas.UserProfile import UserProfile
 
@@ -53,7 +54,7 @@ def memory_llm(monkeypatch):
 
 
 @pytest.fixture
-def llm(monkeypatch, memory_llm):
+def llm(monkeypatch, memory_llm, gate):
     """Fake extraction for verification. Requesting it also stubs the memory model,
     so no graph test ever reaches the real API."""
     fake = FakeLLM()
@@ -86,9 +87,14 @@ def interrupt_text(result):
 
 
 NO_ID = UserInput()
-ID_1 = UserInput(identifier="1", identifier_type="customer_id")
-ID_2 = UserInput(identifier="2", identifier_type="customer_id")
-UNKNOWN = UserInput(identifier="99999", identifier_type="customer_id")
+ID_1 = UserInput(email="luisg@embraer.com.br", phone="+55 (12) 3923-5555")
+ID_2 = UserInput(email="leonekohler@surfeu.de", phone="+49 0711 2842222")
+EMAIL_ONLY = UserInput(email="luisg@embraer.com.br")
+CUSTOMER_ID_ONLY = UserInput(customer_id="1")
+UNKNOWN_ID_ONLY = UserInput(customer_id="99999")
+PHONE_1 = UserInput(phone="+55 (12) 3923-5555")
+WRONG_PHONE = UserInput(email="luisg@embraer.com.br", phone="+999 000 0000")
+UNKNOWN = UserInput(email="nobody@example.com", phone="+999 000 0000")
 
 
 # --- routing ---------------------------------------------------------------------
@@ -121,10 +127,10 @@ def test_customer_id_reaches_agents_only_via_system_message(graph, config, llm):
     assert "1" in system[0].content
 
 
-def test_missing_identifier_interrupts_with_fallback_message(graph, config, llm):
+def test_first_ask_explains_why_it_needs_the_details(graph, config, llm):
     llm.queue = [NO_ID]
-    result = start(graph, config, "hi there")
-    assert interrupt_text(result) == FALLBACK_MESSAGE
+    result = start(graph, config, "show my invoices")
+    assert interrupt_text(result) == VERIFY_REQUEST_MESSAGE
     assert not result.get("customer_id")
 
 
@@ -311,3 +317,104 @@ def test_agents_never_run_for_an_unverified_customer(config, llm, store, scripte
     result = start(graph, config, "show me all invoices")
     assert "__interrupt__" in result
     assert model.calls == []
+
+
+# --- the front door ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("attempt", [EMAIL_ONLY, CUSTOMER_ID_ONLY, UNKNOWN_ID_ONLY, PHONE_1])
+def test_one_identifier_never_verifies_it_asks_for_a_second(graph, config, llm, attempt):
+    llm.queue = [attempt]
+    result = start(graph, config, "my id is 1")
+    assert interrupt_text(result) == STEP_UP_MESSAGE
+    assert not result.get("customer_id")
+
+
+def test_real_and_unknown_ids_get_the_identical_reply(graph, llm):
+    llm.queue = [CUSTOMER_ID_ONLY, UNKNOWN_ID_ONLY]
+    real = start(graph, {"configurable": {"thread_id": "a"}}, "my id is 1")
+    fake = start(graph, {"configurable": {"thread_id": "b"}}, "my id is 99999")
+    assert interrupt_text(real) == interrupt_text(fake) == STEP_UP_MESSAGE
+
+
+def test_id_then_phone_across_two_messages_verifies(graph, config, llm):
+    llm.queue = [CUSTOMER_ID_ONLY, PHONE_1]
+    start(graph, config, "show my invoices, my id is 1")
+    result = graph.invoke(Command(resume="my phone is +55 12 3923 5555"), config)
+    assert "__interrupt__" not in result
+    assert result["customer_id"] == 1
+    assert not result.get("claims")
+
+
+def test_id_then_wrong_phone_fails_and_starts_over(graph, config, llm):
+    llm.queue = [CUSTOMER_ID_ONLY, UserInput(phone="+1 555 0100"), NO_ID]
+    start(graph, config, "my id is 1")
+    failed = graph.invoke(Command(resume="my phone is +1 555 0100"), config)
+    assert interrupt_text(failed) == FALLBACK_MESSAGE
+    assert not failed.get("customer_id")
+    assert not failed.get("claims")  # the earlier ID is not kept to be brute-forced
+
+
+def test_id_then_email_of_another_customer_fails(graph, config, llm):
+    llm.queue = [CUSTOMER_ID_ONLY, UserInput(email="leonekohler@surfeu.de")]
+    start(graph, config, "my id is 1")
+    result = graph.invoke(Command(resume="leonekohler@surfeu.de"), config)
+    assert interrupt_text(result) == FALLBACK_MESSAGE
+    assert not result.get("customer_id")
+
+
+def test_wrong_phone_and_unknown_email_look_identical(graph, llm):
+    llm.queue = [WRONG_PHONE, UNKNOWN]
+    wrong_phone = start(graph, {"configurable": {"thread_id": "a"}}, "x")
+    unknown = start(graph, {"configurable": {"thread_id": "b"}}, "x")
+    assert interrupt_text(wrong_phone) == interrupt_text(unknown) == FALLBACK_MESSAGE
+
+
+# --- verification only when the account is needed ------------------------------------
+
+
+def test_music_question_is_answered_without_verifying(graph, config, llm, gate):
+    gate.queue = [AccessCheck(needs_account=False)]
+    result = start(graph, config, "do you have any Queen albums?")
+    assert "__interrupt__" not in result
+    assert not result.get("customer_id")
+    assert llm.queue == []  # verification was never attempted
+
+
+def test_invoice_question_asks_for_verification(graph, config, llm, gate):
+    gate.queue = [AccessCheck(needs_account=True)]
+    llm.queue = [NO_ID]
+    result = start(graph, config, "show my invoices")
+    assert interrupt_text(result) == VERIFY_REQUEST_MESSAGE
+
+
+def test_music_then_invoices_verifies_on_the_second_message(graph, config, llm, gate):
+    gate.queue = [AccessCheck(needs_account=False), AccessCheck(needs_account=True)]
+    llm.queue = [NO_ID]
+    first = start(graph, config, "any jazz albums?")
+    assert "__interrupt__" not in first
+    second = graph.invoke({"messages": [HumanMessage(content="show my invoices")]}, config)
+    assert interrupt_text(second) == VERIFY_REQUEST_MESSAGE
+
+
+def test_original_request_is_still_in_history_after_verifying(graph, config, llm):
+    llm.queue = [NO_ID, ID_1]
+    start(graph, config, "show my invoices")
+    result = graph.invoke(Command(resume="luisg@embraer.com.br, +55 12 3923 5555"), config)
+    humans = [m.content for m in result["messages"] if isinstance(m, HumanMessage)]
+    assert humans[0] == "show my invoices"
+    assert result["customer_id"] == 1
+
+
+def test_verified_session_skips_the_access_check(graph, config, llm, gate):
+    llm.queue = [ID_1]
+    start(graph, config, "show my invoices")
+    calls_before = len(gate.calls)
+    graph.invoke({"messages": [HumanMessage(content="and my tracks?")]}, config)
+    assert len(gate.calls) == calls_before
+
+
+def test_unverified_music_chat_saves_no_memory(graph, config, llm, gate, memory_llm):
+    gate.queue = [AccessCheck(needs_account=False)]
+    start(graph, config, "I love rock")
+    assert memory_llm.calls == []

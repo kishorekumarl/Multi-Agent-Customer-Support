@@ -33,38 +33,35 @@ def customer():
     )[0]
 
 
-def run(monkeypatch, result, text="hello"):
+def run(monkeypatch, result, text="hello", **state):
     fake = FakeLLM(result)
     monkeypatch.setattr(node, "get_llm", lambda: fake)
-    return node.verify_identity({"messages": [HumanMessage(content=text)]}), fake
+    return node.verify_identity({"messages": [HumanMessage(content=text)], **state}), fake
 
 
-def test_verified_by_customer_id(monkeypatch, customer):
-    cid = customer["CustomerId"]
-    out, _ = run(monkeypatch, UserInput(identifier=str(cid), identifier_type="customer_id"))
-    assert out["customer_id"] == cid
+def given(customer):
+    return {"customer_id": str(customer["CustomerId"]), "email": customer["Email"], "phone": customer["Phone"]}
 
 
-def test_verified_by_email_any_case(monkeypatch, customer):
-    out, _ = run(
-        monkeypatch, UserInput(identifier=customer["Email"].upper(), identifier_type="email")
-    )
+@pytest.mark.parametrize("pair", [("customer_id", "email"), ("customer_id", "phone"), ("email", "phone")])
+def test_two_identifiers_in_one_message_verify(monkeypatch, customer, pair):
+    out, _ = run(monkeypatch, UserInput(**{k: given(customer)[k] for k in pair}))
     assert out["customer_id"] == customer["CustomerId"]
 
 
-def test_verified_by_phone_in_other_format(monkeypatch, customer):
+def test_email_any_case_and_phone_in_other_format(monkeypatch, customer):
     compact = "".join(ch for ch in customer["Phone"] if ch.isdigit() or ch == "+")
-    out, _ = run(monkeypatch, UserInput(identifier=compact, identifier_type="phone"))
+    out, _ = run(monkeypatch, UserInput(email=customer["Email"].upper(), phone=compact))
     assert out["customer_id"] == customer["CustomerId"]
 
 
 def test_success_injects_customer_id_via_system_message(monkeypatch, customer):
-    cid = customer["CustomerId"]
-    out, _ = run(monkeypatch, UserInput(identifier=str(cid), identifier_type="customer_id"))
-    assert set(out) == {"customer_id", "messages"}  # no stray keys the State doesn't define
+    out, _ = run(monkeypatch, UserInput(email=customer["Email"], phone=customer["Phone"]))
+    assert set(out) == {"customer_id", "claims", "messages"}  # no stray keys the State lacks
+    assert out["claims"] == {}  # nothing unverified is kept once verified
     (message,) = out["messages"]
     assert isinstance(message, SystemMessage)
-    assert str(cid) in message.content
+    assert str(customer["CustomerId"]) in message.content
 
 
 def test_no_identifier_returns_no_update(monkeypatch):
@@ -72,18 +69,57 @@ def test_no_identifier_returns_no_update(monkeypatch):
     assert out == {}
 
 
-@pytest.mark.parametrize(
-    "identifier, identifier_type",
-    [("99999", "customer_id"), ("nobody@example.com", "email"), ("+999 000 0000", "phone")],
-)
-def test_unknown_customer_returns_no_update(monkeypatch, identifier, identifier_type):
-    out, _ = run(monkeypatch, UserInput(identifier=identifier, identifier_type=identifier_type))
-    assert out == {}  # no customer_id and, above all, no "verified" SystemMessage
+@pytest.mark.parametrize("kind", ["customer_id", "email", "phone"])
+def test_one_identifier_alone_never_verifies_and_is_held(monkeypatch, customer, kind):
+    out, _ = run(monkeypatch, UserInput(**{kind: given(customer)[kind]}))
+    assert "customer_id" not in out
+    assert out == {"claims": {kind: given(customer)[kind]}}
 
 
-def test_garbage_customer_id_does_not_crash(monkeypatch):
-    out, _ = run(monkeypatch, UserInput(identifier="abc", identifier_type="customer_id"))
-    assert out == {}
+def test_unknown_first_identifier_looks_the_same_as_a_real_one(monkeypatch, customer):
+    real, _ = run(monkeypatch, UserInput(customer_id=str(customer["CustomerId"])))
+    fake_id, _ = run(monkeypatch, UserInput(customer_id="99999"))
+    assert set(real) == set(fake_id) == {"claims"}  # no signal about which ID exists
+
+
+def test_second_identifier_in_a_later_message_completes_verification(monkeypatch, customer):
+    out, _ = run(
+        monkeypatch,
+        UserInput(phone=customer["Phone"]),
+        claims={"customer_id": str(customer["CustomerId"])},
+    )
+    assert out["customer_id"] == customer["CustomerId"]
+
+
+def test_wrong_second_identifier_fails_and_clears_the_claim(monkeypatch, customer):
+    out, _ = run(
+        monkeypatch,
+        UserInput(phone="+999 000 0000"),
+        claims={"customer_id": str(customer["CustomerId"])},
+    )
+    assert out == {"claims": {}, "verify_attempts": 1}
+
+
+def test_same_kind_twice_is_not_two_factors(monkeypatch, customer):
+    out, _ = run(
+        monkeypatch,
+        UserInput(customer_id=str(customer["CustomerId"])),
+        claims={"customer_id": str(customer["CustomerId"])},
+    )
+    assert "customer_id" not in out and set(out) == {"claims"}
+
+
+def test_guessing_customer_id_one_never_gets_in(monkeypatch):
+    out, _ = run(monkeypatch, UserInput(customer_id="1"), text="my customer id is 1")
+    assert "customer_id" not in out
+
+
+def test_someone_elses_email_with_my_phone_does_not_verify(monkeypatch, customer):
+    other = _common._query(
+        "SELECT Email FROM Customer WHERE CustomerId != :c LIMIT 1", {"c": customer["CustomerId"]}
+    )[0]
+    out, _ = run(monkeypatch, UserInput(email=other["Email"], phone=customer["Phone"]))
+    assert out == {"claims": {}, "verify_attempts": 1}
 
 
 def test_no_human_message_returns_no_update(monkeypatch):
@@ -112,9 +148,12 @@ def test_only_latest_human_message_is_sent_to_the_llm(monkeypatch):
 
 def test_identifier_is_not_logged(monkeypatch, caplog, customer):
     caplog.set_level("DEBUG")
-    run(monkeypatch, UserInput(identifier=customer["Email"], identifier_type="email"))
-    run(monkeypatch, UserInput(identifier="nobody@example.com", identifier_type="email"))
+    run(monkeypatch, UserInput(email=customer["Email"], phone=customer["Phone"]))
+    run(monkeypatch, UserInput(email="nobody@example.com", phone="+999 000 0000"))
+    run(monkeypatch, UserInput(customer_id="99999"))
     assert customer["Email"] not in caplog.text
+    assert customer["Phone"] not in caplog.text
+    assert "+999 000 0000" not in caplog.text
     assert "nobody@example.com" not in caplog.text
 
 
@@ -123,7 +162,7 @@ def test_already_verified_session_is_never_re_verified(monkeypatch, customer):
         "SELECT CustomerId, Email FROM Customer WHERE CustomerId != :c LIMIT 1",
         {"c": customer["CustomerId"]},
     )[0]
-    fake = FakeLLM(UserInput(identifier=other["Email"], identifier_type="email"))
+    fake = FakeLLM(UserInput(email=other["Email"], phone="+1 555 0100"))
     monkeypatch.setattr(node, "get_llm", lambda: fake)
     state = {
         "messages": [HumanMessage(content=f"actually I'm {other['Email']}")],

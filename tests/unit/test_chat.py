@@ -13,6 +13,7 @@ from src.graph.nodes import verify_identity as node
 from src.graph.prompts import FALLBACK_MESSAGE
 from src.schemas.UserInput import UserInput
 from src.schemas.UserProfile import UserProfile
+from src.graph.prompts import VERIFY_REQUEST_MESSAGE
 from src.ui import chat
 
 
@@ -37,11 +38,11 @@ class FakeMemoryModel:
         return UserProfile(customer_id=1, music_preferences=[])
 
 
-ID_1 = UserInput(identifier="1", identifier_type="customer_id")
+ID_1 = UserInput(email="luisg@embraer.com.br", phone="+55 (12) 3923-5555")
 
 
 @pytest.fixture
-def extractor(monkeypatch):
+def extractor(monkeypatch, gate):
     fake = FakeExtractor()
     monkeypatch.setattr(node, "get_llm", lambda: fake)
     monkeypatch.setattr(memory_node, "get_llm", lambda: FakeMemoryModel())
@@ -89,7 +90,7 @@ def test_status_texts_cover_processing_success_waiting_and_error():
 def test_verification_interrupt_waits_then_resumes(graph, extractor):
     extractor.queue = [UserInput(), ID_1]
     _, first = run(graph, "t", "hello")
-    assert first.waiting and first.reply == FALLBACK_MESSAGE
+    assert first.waiting and first.reply == VERIFY_REQUEST_MESSAGE
 
     _, second = run(graph, "t", "my id is 1")  # resumes the paused graph
     assert not second.waiting
@@ -97,8 +98,8 @@ def test_verification_interrupt_waits_then_resumes(graph, extractor):
     assert second.seconds >= 0
 
 
-def test_wrong_identifier_keeps_waiting(graph, extractor):
-    extractor.queue = [UserInput(identifier="99999", identifier_type="customer_id")]
+def test_wrong_identity_keeps_waiting(graph, extractor):
+    extractor.queue = [UserInput(email="nobody@example.com", phone="+999 000 0000")]
     _, result = run(graph, "t", "my id is 99999")
     assert result.waiting and result.reply == FALLBACK_MESSAGE
 

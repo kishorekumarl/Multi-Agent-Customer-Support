@@ -45,3 +45,30 @@ def scripted_model():
         return ScriptedChatModel(replies=list(replies), calls=[])
 
     return make
+
+
+class FakeGate:
+    """Stands in for the access-check model. Without queued answers every message needs the
+    account (the old behaviour); queue AccessCheck results to say otherwise."""
+
+    def __init__(self):
+        self.queue = []
+        self.calls = []
+
+    def with_structured_output(self, schema):
+        return self
+
+    def invoke(self, messages):
+        from src.schemas.AccessCheck import AccessCheck
+
+        self.calls.append(messages)
+        return self.queue.pop(0) if self.queue else AccessCheck(needs_account=True)
+
+
+@pytest.fixture
+def gate(monkeypatch):
+    from src.graph.nodes import check_access as gate_node
+
+    fake = FakeGate()
+    monkeypatch.setattr(gate_node, "get_llm", lambda: fake)
+    return fake

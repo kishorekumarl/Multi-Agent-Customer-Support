@@ -9,6 +9,9 @@ class State(MessagesState):
 
     customer_id: int | None
     memory: str | None
+    needs_account: bool | None  # this turn asks for private data (set by check_access)
+    verify_attempts: int  # failed verification tries so far in this conversation
+    claims: dict[str, str]  # unverified identifiers given so far, by kind (never trusted)
 
 
 class AgentState(State):

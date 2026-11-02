@@ -8,8 +8,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 GREETING = (
-    "Hi! I'm the music store support assistant. To get started, please share your "
-    "Customer ID, the email on your account, or your phone number."
+    "Hi! I'm the music store support assistant. Ask me about our music catalog any time. "
+    "For your invoices and purchases I'll ask you to confirm it's you with two of: your Customer ID, email or phone number."
 )
 ERROR_REPLY = "Sorry, something went wrong on my side. Please try again in a moment."
 
