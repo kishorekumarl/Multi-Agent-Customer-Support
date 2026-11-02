@@ -17,7 +17,9 @@ disclosing the issue publicly.
 
 - A customer reaching another customer's data (the customer ID should only come from graph
   state, never from model or user input).
-- Bypassing identity verification, or switching the verified customer mid-conversation.
+- Bypassing identity verification (it requires two different identifiers of
+  Customer ID, email and phone to match one account; a customer number alone must never verify), or switching the verified customer
+  mid-conversation.
 - Any tool that gives an agent unscoped access to customer tables. For example, `run_sql_query`
   is read-only but can read every table, so it is deliberately not wired into any agent.
 - Prompt injection that makes the assistant leave its scope or reveal its prompts (best-effort:

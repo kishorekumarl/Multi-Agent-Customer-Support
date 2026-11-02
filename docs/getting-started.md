@@ -81,14 +81,14 @@ models have been used to test this project.
 ## First conversation
 
 The assistant verifies your identity before it shows any account data. In the sample data,
-customer 1 can be verified by ID `1`, by email `luisg@embraer.com.br`, or by the phone number on
-file. Try this sequence:
+customer 1 is verified by any two of: ID `1`, email `luisg@embraer.com.br`, or the phone number
+on file (`+55 12 3923 5555`). Try this sequence:
 
 ```text
-> hi
-> my email is luisg@embraer.com.br
 > What rock albums do you have?
 > Show me my invoices
+> my customer id is 1
+> +55 12 3923 5555
 > I love jazz
 > suggest something for me
 > What's the weather?
@@ -96,10 +96,12 @@ file. Try this sequence:
 
 What to expect:
 
-- The first message is not an identifier, so the assistant asks for one and the status line shows
-  "Waiting for your input".
-- After you verify, music questions go to the music agent and billing questions to the invoice
-  agent.
+- Music questions are answered right away, with no login.
+- "Show me my invoices" needs your account, so the assistant asks for a Customer ID, email or phone
+  number, then for one more of a different kind. The status line shows "Waiting for your input".
+  Two in one message also works. One alone, such as "my customer id is 1", never verifies.
+- After you verify, the invoice agent answers your original request, and you stay verified for
+  the rest of the conversation.
 - "I love jazz" is saved as a preference, and the next suggestion uses it.
 - The weather question is declined without calling either agent.
 

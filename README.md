@@ -7,10 +7,11 @@
 
 ## What This Is
 
-A chat assistant for a digital music store, built with LangGraph. A customer first proves who
-they are (Customer ID, email or phone). After that, a **supervisor** routes each question to a
-**music catalog agent** or an **invoice agent**, both of which answer only from a real database
-(the Chinook sample store). The assistant also **remembers each customer's music tastes** across
+A chat assistant for a digital music store, built with LangGraph. Anyone can ask about the music
+catalog. When a customer asks about their own invoices or purchases, they first prove who they
+are: they give a Customer ID, email or phone number, then confirm it with a second, different one. A **supervisor** routes each
+question to a **music catalog agent** or an **invoice agent**, both of which answer only from a
+real database (the Chinook sample store). The assistant also **remembers each customer's music tastes** across
 conversations.
 
 ## Problem Statement
@@ -63,9 +64,14 @@ See [Configuration](#configuration-and-docker) for all settings.
 
 ## Features
 
-- **Identity verification with human-in-the-loop.** An LLM extracts one identifier from the
-  message; the database confirms it. If it can't be matched, the graph pauses (`interrupt()`)
-  and asks again, then resumes with the customer's reply.
+- **Verification only when needed.** Music questions are answered anonymously. When a message
+  asks for private account data, the graph pauses (`interrupt()`) and asks for a Customer ID,
+  email or phone number, then for one more of a different kind, then continues with the original
+  request.
+- **Two-step lookup.** An LLM extracts the identifiers from the message; the database must match
+  two different kinds to the same customer (email case-insensitive, phone digits only). A
+  guessable value such as a customer number never verifies on its own. The reply after the first
+  identifier is the same whether or not it exists, and a failure never says which value was wrong.
 - **Secure customer ID.** The verified ID is stored in graph state and shown to agents in a
   `SystemMessage`. The invoice tools read it from state, so the model never supplies or sees a
   customer ID tool parameter, and a customer can only ever reach their own invoices.
@@ -87,10 +93,14 @@ then save new preferences.
 
 ### How a turn flows
 
-1. **`verify_info`** — an LLM extracts one identifier (Customer ID, email or phone) from the
-   message and the database confirms it. On a match, the customer ID is stored in graph state.
-2. **`human_input`** — if there is no match, the graph pauses with `interrupt()`, asks again,
-   and loops back to `verify_info` with the customer's reply.
+1. **`check_access`** — for an unverified customer, an LLM decides whether the message needs
+   private account data. Verified conversations skip this step. Music questions go straight to
+   the supervisor.
+2. **`verify_info`** — an LLM extracts a Customer ID, email or phone from the message. One is
+   held as an unverified claim; once two different kinds match the same customer in the database,
+   the customer ID is stored in graph state. **`human_input`** — if an identifier is missing or
+   they don't match, the graph pauses with `interrupt()`, asks (for a second identifier, or to try
+   again), and loops back to `verify_info` with the customer's reply.
 3. **`load_memory`** — reads the customer's saved music tastes into `state["memory"]`.
 4. **`supervisor`** — routes the question: music to the music agent, billing to the invoice
    agent, mixed questions to the invoice agent first and then the music agent, and off-topic
@@ -102,8 +112,11 @@ then save new preferences.
 
 ```mermaid
 flowchart TD
-    START([START]) --> verify[verify_info]
-    verify -- no customer_id --> human[human_input<br/>interrupt: ask for identifier]
+    START([START]) --> gate[check_access<br/>needs private data?]
+    gate -- verified --> load
+    gate -- music or small talk --> sup
+    gate -- account question --> verify[verify_info<br/>two of ID, email, phone]
+    verify -- no customer_id --> human[human_input<br/>interrupt: ask for ID, email or phone]
     human -- customer replies --> verify
     verify -- customer_id set --> load[load_memory<br/>read preferences from store]
     load --> sup{supervisor}
@@ -121,9 +134,9 @@ flowchart TD
 | Piece | Where | Notes |
 | --- | --- | --- |
 | Graph wiring | `src/graph/builder.py` | `build_graph(checkpointer, store, agent_llm)` |
-| State | `src/graph/state.py` | `messages`, `customer_id`, `memory` |
+| State | `src/graph/state.py` | `messages`, `customer_id`, `memory`, `needs_account`, `verify_attempts` |
 | Prompts | `src/graph/prompts.py` | extraction, fallback, agents, supervisor, memory |
-| Nodes | `src/graph/nodes/` | `verify_identity`, `human_input`, `load_memory`, `create_memory` |
+| Nodes | `src/graph/nodes/` | `check_access`, `verify_identity`, `human_input`, `load_memory`, `create_memory` |
 | Agents | `src/agents/` | music (hand-built loop), invoice, supervisor |
 | Tools | `src/tools/` | catalog, invoices, customer lookup, read-only SQL |
 | Memory store | `src/graph/memory_store.py` | namespace `("memory_profile", customer_id)`, key `user_memory` |
@@ -187,18 +200,19 @@ Tests use scripted fake models, so they need no API key and make no network call
 
 ## Sample Usage
 
-Customer 1 in the sample data is reachable by ID `1`, email `luisg@embraer.com.br`, or by the
-phone number on file. The replies below are abbreviated; exact wording varies with the model.
+Customer 1 in the sample data is verified by any two of: ID `1`, email `luisg@embraer.com.br`,
+phone `+55 (12) 3923-5555` (any phone formatting works). The replies below are abbreviated; exact
+wording varies with the model.
 
 ```text
-You:        hi
-Assistant:  Sorry, I wasn't able to match that to an account. To verify your identity, please
-            share your Customer ID, the email on your account, or your phone number.   [waiting]
-You:        my email is luisg@embraer.com.br
-Assistant:  Thanks! How can I help?
 You:        What rock albums do you have?
-Assistant:  Here are some rock albums ... a total of 1,309 rock tracks.   [music agent]
+Assistant:  Here are some rock albums ... a total of 1,309 rock tracks.   [music agent, no login]
 You:        Show me my invoices
+Assistant:  To look at your account I need to confirm it's you. Please share your Customer
+            ID, the email on your account, or the phone number on it.      [waiting]
+You:        my customer id is 1
+Assistant:  Thanks. For your security I need one more detail ... (a different one) [waiting]
+You:        +55 12 3923 5555
 Assistant:  Here are your invoices, showing all 7 ...                      [invoice agent]
 You:        I love jazz
 Assistant:  Wonderful, noted!                                              [saved to memory]
