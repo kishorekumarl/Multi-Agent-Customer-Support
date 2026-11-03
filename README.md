@@ -171,6 +171,8 @@ Set these in `.env` (see `.env.example`).
 | `OPENAI_API_KEY` | **yes** | — | OpenAI API key |
 | `MODEL_NAME` | no | `gpt-4o` | Chat model |
 | `TEMPERATURE` | no | `0.0` | Sampling temperature |
+| `LLM_MAX_RETRIES` | no | `3` | Retries for transient model errors (timeouts, 429, 5xx) before the chat shows "temporarily unavailable" |
+| `LLM_TIMEOUT` | no | `30` | Seconds to wait for each model call |
 | `OPENAI_API_BASE` | no | `https://api.openai.com/v1` | OpenAI-compatible endpoint |
 | `PORT` | no | `7860` | Web app port (`APP_PORT` also works) |
 | `DATABASE_URL` | no | `sqlite:///:memory:` | Database (seeded at startup) |
