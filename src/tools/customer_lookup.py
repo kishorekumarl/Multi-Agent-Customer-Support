@@ -36,7 +36,7 @@ def find_customer_id(kind: str, value: str) -> int | None:
 
     if kind == "customer_id":
         try:
-            cid = _parse_id(value, "CustomerId")
+            cid = _parse_id(value.lstrip("#").strip(), "CustomerId")  # "#10" means 10
         except _BadInput:
             return None
         rows = _query("SELECT CustomerId FROM Customer WHERE CustomerId = :id", {"id": cid})

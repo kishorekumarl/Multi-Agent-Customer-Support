@@ -30,6 +30,11 @@ def test_find_by_phone_ignores_formatting():
     assert find_customer_id("phone", compact) == c["CustomerId"]
 
 
+def test_find_by_customer_id_with_hash_prefix():
+    c = a_customer()
+    assert find_customer_id("customer_id", f"#{c['CustomerId']}") == c["CustomerId"]
+
+
 @pytest.mark.parametrize("bad", ["abc", "0", "-1", "1.5", "1 OR 1=1"])
 def test_find_bad_customer_id_returns_none(bad):
     assert find_customer_id("customer_id", bad) is None

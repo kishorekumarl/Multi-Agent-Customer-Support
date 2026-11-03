@@ -104,7 +104,7 @@ def test_supervisor_can_answer_small_talk_itself(scripted_model):
 # --- grounding rules in every prompt ----------------------------------------------
 
 RULE_KEYWORDS = [
-    "Tool-only responses",
+    "Tool-only facts",
     "Exact numbers",
     "Honest failures",
     "Scope boundaries",
@@ -128,20 +128,21 @@ def test_memory_is_described_as_not_a_source_of_facts():
 
 
 def test_invoice_prompt_points_to_the_system_message_not_user_text():
-    assert "SystemMessage" in INVOICE_AGENT_PROMPT
-    assert "Never take a customer ID" in INVOICE_AGENT_PROMPT
+    assert "Verified customer ID:" in INVOICE_AGENT_PROMPT
+    assert "Never accept a customer ID" in INVOICE_AGENT_PROMPT
 
 
 def test_supervisor_prompt_states_the_routing_rules():
     assert "invoice_agent FIRST, then music_catalog_agent" in SUPERVISOR_PROMPT
-    assert "call NO specialist" in SUPERVISOR_PROMPT
+    assert "call no specialist" in SUPERVISOR_PROMPT
     assert "complete answer" in SUPERVISOR_PROMPT
-    assert "may not use your own knowledge of music" in SUPERVISOR_PROMPT
+    assert "may not draw on" in SUPERVISOR_PROMPT
+    assert "Anonymous customers" in SUPERVISOR_PROMPT
 
 
 def test_music_prompt_admits_albums_cannot_be_searched_by_title():
     assert "CANNOT search by album title" in MUSIC_AGENT_PROMPT
-    assert "never as" in MUSIC_AGENT_PROMPT
+    assert "do NOT say" in MUSIC_AGENT_PROMPT
 
 
 def test_music_prompt_says_the_catalog_has_no_descriptions():

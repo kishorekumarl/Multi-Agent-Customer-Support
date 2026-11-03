@@ -305,7 +305,7 @@ def test_music_agent_sees_saved_preferences_through_the_whole_graph(
     graph = builder.build_graph(MemorySaver(), store, agent_llm=model)
     llm.queue = [ID_1]
     start(graph, config, "my id is 1, suggest something")
-    agent_system_prompts = [call[0].content for call in model.calls if "music catalog" in call[0].content]
+    agent_system_prompts = [call[0].content for call in model.calls if "music catalog specialist" in call[0].content]
     assert agent_system_prompts, "the music agent never ran"
     assert "Music Preferences: jazz" in agent_system_prompts[0]
 
@@ -418,3 +418,21 @@ def test_unverified_music_chat_saves_no_memory(graph, config, llm, gate, memory_
     gate.queue = [AccessCheck(needs_account=False)]
     start(graph, config, "I love rock")
     assert memory_llm.calls == []
+
+
+def test_access_check_sees_the_assistants_previous_message(graph, config, llm, gate):
+    """A bare reply like "10" only means something next to the question that prompted it."""
+    gate.queue = [AccessCheck(needs_account=False), AccessCheck(needs_account=True)]
+    start(graph, config, "I want to buy a track")
+    llm.queue = [UserInput(customer_id="10")]
+    graph.invoke({"messages": [HumanMessage(content="Customer 10")]}, config)
+    context = [m.content for m in gate.calls[1] if isinstance(m, SystemMessage)]
+    assert any(c.startswith("Assistant's previous message: OK") for c in context)
+
+
+def test_customer_id_reply_to_the_assistants_request_asks_for_a_second_detail(graph, config, llm, gate):
+    gate.queue = [AccessCheck(needs_account=False), AccessCheck(needs_account=True)]
+    start(graph, config, "I want to buy a track")
+    llm.queue = [UserInput(customer_id="10")]
+    result = graph.invoke({"messages": [HumanMessage(content="Customer 10")]}, config)
+    assert interrupt_text(result) == STEP_UP_MESSAGE

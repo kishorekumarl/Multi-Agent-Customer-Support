@@ -143,7 +143,7 @@ def test_only_latest_human_message_is_sent_to_the_llm(monkeypatch):
     sent = fake.calls[0]
     assert isinstance(sent[0], SystemMessage)
     assert sent[-1].content == "try bob@example.com"
-    assert all("my id is 1" not in m.content for m in sent)
+    assert all("my id is 1" not in m.content for m in sent if isinstance(m, HumanMessage))
 
 
 def test_identifier_is_not_logged(monkeypatch, caplog, customer):

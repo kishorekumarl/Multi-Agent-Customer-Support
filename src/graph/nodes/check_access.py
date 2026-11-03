@@ -1,4 +1,4 @@
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from src.graph.nodes.verify_identity import get_llm
 from src.graph.prompts import ACCESS_CHECK_PROMPT
@@ -25,9 +25,14 @@ def check_access(state: State) -> dict:
     if human_message is None:
         return {"needs_account": False}
 
-    checker = get_llm().with_structured_output(AccessCheck)
-    result: AccessCheck = checker.invoke(
-        [SystemMessage(content=ACCESS_CHECK_PROMPT), HumanMessage(content=human_message.content)]
+    # The assistant's last words give a bare reply like "10" its meaning.
+    previous = next(
+        (m for m in reversed(state["messages"]) if isinstance(m, AIMessage) and m.content), None
     )
+    prompt = [SystemMessage(content=ACCESS_CHECK_PROMPT)]
+    if previous is not None:
+        prompt.append(SystemMessage(content=f"Assistant's previous message: {previous.content}"))
+    checker = get_llm().with_structured_output(AccessCheck)
+    result: AccessCheck = checker.invoke([*prompt, HumanMessage(content=human_message.content)])
     logger.info("Account access needed: %s", result.needs_account)
     return {"needs_account": result.needs_account}
