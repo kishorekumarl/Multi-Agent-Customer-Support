@@ -9,8 +9,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 GREETING = (
-    "Hi! I'm the music store support assistant. Ask me about our music catalog any time. "
-    "For your invoices and purchases I'll ask you to confirm it's you with two of: your Customer ID, email or phone number."
+    "Hi! I'm the music store support assistant. Ask me about our music, "
+    "or about your invoices once you've verified your account."
 )
 ERROR_REPLY = "Sorry, something went wrong on my side. Please try again in a moment."
 UNAVAILABLE_REPLY = (
