@@ -25,7 +25,7 @@ class Settings:
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
     # Write full tool responses to the log. They can hold customer data (addresses, emails),
     # so turn this off outside local development.
-    log_tool_payloads: bool = os.getenv("LOG_TOOL_PAYLOADS", "true").lower() in ("1", "true", "yes")
+    log_tool_payloads: bool = os.getenv("LOG_TOOL_PAYLOADS", "false").lower() in ("1", "true", "yes")
 
 
 settings = Settings()
