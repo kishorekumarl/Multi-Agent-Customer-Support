@@ -7,9 +7,18 @@ Fields:
   The customer is being asked to identify themselves, so a message that is nothing but a short
   whole number ("10", "#10") is also their customer ID. A number inside another sentence
   (a quantity, year, price or count) is not, and should be null.
-- email: a valid-looking email address.
+- email: an email address or incomplete email candidate.
+Extract partial values such as "luisg", "luisg@", or "luisg@gmail"
+  exactly as written when the customer appears to be providing an email.
+  Do not require a complete or valid email address.
+- If the customer provides a partial email address, preserve it in the email field.
+  Never discard it because it is incomplete.
 - phone: a phone number — typically 7 or more digits, often with spaces, dashes, dots
   or a leading +. Never classify a short unlabelled number as a phone number.
+- Extract phone numbers exactly as provided, including incomplete
+  phone number candidates such as "4081".
+- Do not classify a numeric phone number as an email address.
+- Do not discard incomplete phone number candidates.
 Rules:
 - Set any absent field to null. Never guess or invent a value.
 - If more than one value of the same type appears, use the first one.
@@ -63,6 +72,16 @@ VERIFY_REQUEST_MESSAGE = (
     "To look at your account I need to confirm it's you. Please share your Customer ID, "
     "the email address on your account, or the phone number on your account."
 )
+INCOMPLETE_EMAIL_MESSAGE = (
+    "Your email address appears incomplete. "
+    "Could you please provide your full email address, "
+    "including the domain?"
+)
+INCOMPLETE_PHONE_MESSAGE = (
+    "Your phone number appears incomplete. "
+    "Could you please provide your full phone number?"
+)
+    
 STEP_UP_MESSAGE = (
     "Thanks. For your security I need one more detail to confirm it's you. Please share "
     "another one of: your Customer ID, the email address on your account, or the phone "

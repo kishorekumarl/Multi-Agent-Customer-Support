@@ -7,8 +7,9 @@ from src.config.settings import settings
 from src.graph.prompts import EXTRACTION_PROMPT
 from src.graph.state import State
 from src.schemas.UserInput import UserInput
-from src.tools.customer_lookup import verify_customer
+from src.tools.customer_lookup import (verify_customer,is_valid_email,is_valid_phone)
 from src.utils.logger import get_logger
+
 
 logger = get_logger(__name__)
 
@@ -65,12 +66,52 @@ def verify_identity(state: State) -> dict:
         return {}
 
     # Identifiers given so far, kept unverified until two different kinds agree on one customer.
-    claims = {**state.get("claims", {}), **found}
+    #claims = {**state.get("claims", {}), **found}
+    previous_claims = state.get("claims", {})
+    logger.debug(
+    "CLAIMS DEBUG | thread claims=%s | extracted fields=%s",
+    list(state.get("claims", {}).keys()),
+    list(found.keys()),
+)
+    # If the previous email was incomplete, replace it with the corrected email.
+    claims = {**previous_claims, **found}
+    logger.debug(
+    "CLAIMS DEBUG | merged fields=%s",
+    list(claims.keys()),
+)
+
+    if "email" in found and is_valid_email(found["email"]):
+        claims["email"] = found["email"]
+    
+    logger.debug(
+    "Identity state | previous_types=%s | extracted_types=%s "
+    "| merged_types=%s | verify_attempts=%s",
+    sorted(state.get("claims", {}).keys()),
+    sorted(found.keys()),
+    sorted(claims.keys()),
+    state.get("verify_attempts", 0),
+)
+    
+    # validate email before asking for another identitifer 
+    if "email" in claims and not is_valid_email(claims["email"]):
+        logger.info("Waiting for a complete email address.")
+        return{
+            "claims":claims,
+            "verify_attempts": state.get("verify_attempts",0)
+        }
+    if "phone" in claims and not is_valid_phone(claims["phone"]):
+        logger.info("Waiting for a complete phone number.")
+        return{
+            "claims":claims,
+            "verify_attempts": state.get("verify_attempts",0)
+        }
+        
     if len(claims) < 2:
         logger.info("Waiting for a second identifier.")
         return {"claims": claims}
 
     cid = verify_customer(claims)
+    
     if cid is None:
         logger.info("Identity verification failed")
         return {"claims": {}, "verify_attempts": state.get("verify_attempts", 0) + 1}

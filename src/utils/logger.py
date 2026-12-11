@@ -6,9 +6,19 @@ from src.config.settings import settings
 
 _LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 
-logging.basicConfig(level=settings.log_level, format=_LOG_FORMAT)
+level = getattr(logging, settings.log_level.upper(), logging.DEBUG)
+root_logger=logging.getLogger()
+root_logger.setLevel(level)
 
-
+if not root_logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+    root_logger.addHandler(handler)
+else:
+    for handler in root_logger.handlers:
+        handler.setLevel(level)
+        handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+        
 class _DropRemainingStepsNotice(logging.Filter):
     """Hide one harmless LangGraph notice, and nothing else.
 
@@ -19,9 +29,11 @@ class _DropRemainingStepsNotice(logging.Filter):
     counter is never used, so the notice is noise on every handoff.
     """
 
-    def filter(self, record: logging.LogRecord) -> bool:
+    def filter(self, record):
         message = record.getMessage()
-        return not ("unknown channel" in message and "remaining_steps" in message)
+        return not ("unknown channel" in message 
+                    and "remaining_steps" in message
+                    )
 
 
 logging.getLogger("langgraph").addFilter(_DropRemainingStepsNotice())

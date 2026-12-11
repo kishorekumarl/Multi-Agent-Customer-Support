@@ -9,7 +9,10 @@ class UserInput(BaseModel):
         description="A customer ID: a short whole number, exactly as written, else null.",
     )
     email: str | None = Field(
-        default=None, description="Email address exactly as written, else null."
+        default=None, 
+        description= "Complete or incomplete email candidate exactly as written. "
+        "Examples: luisg, luisg@, luisg@gmail. "
+        "Do not discard incomplete email values."
     )
     phone: str | None = Field(
         default=None, description="Phone number exactly as written, else null."
