@@ -30,14 +30,10 @@ class Settings:
     log_level: str = os.getenv("LOG_LEVEL", "DEBUG").upper()
     # Write full tool responses to the log. They can hold customer data (addresses, emails),
     # so turn this off outside local development.
-<<<<<<< HEAD
-    log_tool_payloads: bool = os.getenv("LOG_TOOL_PAYLOADS", "false").lower() in ("1", "true", "yes")
-=======
     log_find_customer_id:bool=env_bool("LOG_FIND_CUSTOMER_ID", False)
     log_verify_customer:bool=env_bool("LOG_VERIFY_CUSTOMER", False)
     log_tool_payloads:bool=env_bool("LOG_TOOL_PAYLOADS", False)
     
->>>>>>> f0f48ef (Fix incomplete email and phone identity validation)
 
 
 settings = Settings()
