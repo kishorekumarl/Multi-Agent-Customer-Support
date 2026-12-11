@@ -27,7 +27,7 @@ class Settings:
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///:memory:")
 
     port: int = int(os.getenv("PORT", os.getenv("APP_PORT", "7860")))
-    log_level: str = os.getenv("LOG_LEVEL", "DEBUG").upper()
+    log_level: str = os.getenv("LOG_LEVEL", "INFO").upper()
     # Write full tool responses to the log. They can hold customer data (addresses, emails),
     # so turn this off outside local development.
     log_find_customer_id:bool=env_bool("LOG_FIND_CUSTOMER_ID", False)

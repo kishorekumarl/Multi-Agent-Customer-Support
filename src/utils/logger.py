@@ -6,7 +6,7 @@ from src.config.settings import settings
 
 _LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 
-level = getattr(logging, settings.log_level.upper(), logging.DEBUG)
+level = getattr(logging, settings.log_level.upper(), logging.INFO)
 root_logger=logging.getLogger()
 root_logger.setLevel(level)
 
